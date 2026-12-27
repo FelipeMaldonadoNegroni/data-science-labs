@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SQL joins and the double-counting trap</title>
+<meta name="description" content="See which rows each SQL join keeps, and why a join can double-count revenue.">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body><main>
+<nav><a href="../index.html" data-en="All labs" data-es="Todos los laboratorios"></a><button id="language"></button></nav>
+<h1 data-en="Joins and the double-counting trap" data-es="JOINs y la trampa de contar doble"></h1>
+<p data-en="A shop has three customers and four orders. The numbers are made up, so you can check everything by hand." data-es="Una tienda tiene tres clientes y cuatro pedidos. Los números son inventados, para que puedas revisar todo a mano."></p>
+
+<h2 data-en="1. Which rows survive?" data-es="1. ¿Qué filas sobreviven?"></h2>
+<p data-en="Change the join. Crossed-out rows do not appear in the result." data-es="Cambia el JOIN. Las filas tachadas no aparecen en el resultado."></p>
+<div class="row" id="types"></div>
+<div class="grid"><div class="scroll" id="customers"></div><div class="scroll" id="orders"></div></div>
+<pre id="sql1"></pre>
+<div class="scroll" id="result1"></div>
+<p class="note ok" id="explain1" aria-live="polite"></p>
+
+<h2 data-en="2. Why did revenue go up?" data-es="2. ¿Por qué subieron los ingresos?"></h2>
+<p data-en="The four orders add up to $200. Now you want to see the products too, so you join the table of items. One order can have several items." data-es="Los cuatro pedidos suman $200. Ahora quieres ver también los productos, así que unes la tabla de artículos. Un pedido puede tener varios artículos."></p>
+<div class="row" id="modes"></div>
+<pre id="sql2"></pre>
+<div class="scroll" id="result2"></div>
+<p class="total" id="total2" aria-live="polite"></p>
+<p class="note" id="explain2"></p>
+
+<h2 data-en="3. Can you explain it?" data-es="3. ¿Lo puedes explicar?"></h2>
+<p data-en="Each order also has two delivery updates. If you join only orders and delivery updates, what does SUM(o.total) return?" data-es="Cada pedido tiene además dos avisos de despacho. Si unes solo pedidos y avisos de despacho, ¿qué devuelve SUM(o.total)?"></p>
+<div class="row" id="quiz"></div>
+<p class="note" id="feedback" aria-live="polite" hidden></p>
+</main>
+<script src="../language.js"></script>
+<script>
+const customers = [{id:1,name:"Ana"},{id:2,name:"Ben"},{id:3,name:"Chloe"}];
+// Order 104 points to customer 9, who is not in the customers table.
+const orders = [{id:101,customer:1,total:50},{id:102,customer:1,total:30},{id:103,customer:2,total:100},{id:104,customer:9,total:20}];
+const items = [{order:101,product:"Hat"},{order:101,product:"Belt"},{order:102,product:"Socks"},{order:103,product:"Shoes"},{order:103,product:"Laces"},{order:103,product:"Polish"},{order:104,product:"Mug"}];
+let type = "INNER", mode = "joined", answer = null;
+const t = (en, es) => lang === "en" ? en : es;
+const $ = id => document.getElementById(id);
+
+function table(caption, heads, rows, rowClass = () => "") {
+  const cell = v => v === null ? '<td class="null">NULL</td>' : `<td class="${typeof v === "number" ? "num" : ""}">${v}</td>`;
+  return `<table><caption>${caption}</caption><thead><tr>${heads.map((h, i) => `<th class="${typeof rows[0]?.[i] === "number" ? "num" : ""}">${h}</th>`).join("")}</tr></thead>` +
+    `<tbody>${rows.map((r, i) => `<tr class="${rowClass(i)}">${r.map(cell).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+function buttons(id, options, current, choose) {
+  $(id).replaceChildren(...options.map(([value, label]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.setAttribute("aria-pressed", value === current);
+    b.addEventListener("click", () => { choose(value); render(); [...$(id).children][options.findIndex(o => o[0] === value)].focus(); });
+    return b;
+  }));
+}
+
+function join(kind) {
+  const rows = [];
+  for (const c of customers) {
+    const matches = orders.filter(o => o.customer === c.id);
+    matches.forEach(o => rows.push([c.name, o.id, o.total]));
+    if (!matches.length && (kind === "LEFT" || kind === "FULL")) rows.push([c.name, null, null]);
+  }
+  if (kind === "RIGHT" || kind === "FULL")
+    orders.filter(o => !customers.some(c => c.id === o.customer)).forEach(o => rows.push([null, o.id, o.total]));
+  return rows;
+}
+
+function renderJoin() {
+  buttons("types", ["INNER", "LEFT", "RIGHT", "FULL"].map(k => [k, k + " JOIN"]), type, v => type = v);
+  const keepC = type === "LEFT" || type === "FULL", keepO = type === "RIGHT" || type === "FULL";
+  $("customers").innerHTML = table("customers", ["id", "name"], customers.map(c => [c.id, c.name]),
+    i => keepC || orders.some(o => o.customer === customers[i].id) ? "" : "lost");
+  $("orders").innerHTML = table("orders", ["id", "customer_id", "total"], orders.map(o => [o.id, o.customer, o.total]),
+    i => keepO || customers.some(c => c.id === orders[i].customer) ? "" : "lost");
+  $("sql1").textContent = `SELECT c.name, o.id, o.total\nFROM customers AS c\n${type} JOIN orders AS o\n  ON o.customer_id = c.id`;
+  const rows = join(type);
+  $("result1").innerHTML = table(t(`Result: ${rows.length} rows`, `Resultado: ${rows.length} filas`), ["name", "id", "total"], rows);
+  $("explain1").textContent = {
+    INNER: t("Only matches stay. Chloe has never bought, and order 104 has an unknown customer, so both disappear without any warning.", "Solo quedan las coincidencias. Chloe nunca ha comprado y el pedido 104 tiene un cliente desconocido: los dos desaparecen sin aviso."),
+    LEFT: t("Every customer stays. Chloe appears with NULL, which is how you find customers who never bought. Order 104 is still missing.", "Quedan todos los clientes. Chloe aparece con NULL, y así se encuentran los clientes que nunca compraron. El pedido 104 sigue faltando."),
+    RIGHT: t("Every order stays, including 104 with an unknown customer. Chloe disappears. Most people write this as a LEFT JOIN with the tables swapped.", "Quedan todos los pedidos, incluido el 104 con cliente desconocido. Chloe desaparece. Casi todos lo escriben como un LEFT JOIN con las tablas al revés."),
+    FULL: t("Nothing is lost. It is useful for checking whether two tables agree.", "No se pierde nada. Sirve para revisar si dos tablas coinciden."),
+  }[type];
+}
+
+function renderFanOut() {
+  buttons("modes", [["alone", t("Orders only", "Solo pedidos")], ["joined", t("Join items", "Unir artículos")], ["fixed", t("Items summarised first", "Resumir artículos antes")]], mode, v => mode = v);
+  const sql = {
+    alone: "SELECT SUM(o.total)\nFROM orders AS o",
+    joined: "SELECT SUM(o.total)\nFROM orders AS o\nJOIN items AS i\n  ON i.order_id = o.id",
+    fixed: "WITH per_order AS (\n  SELECT order_id, COUNT(*) AS n_items\n  FROM items\n  GROUP BY order_id\n)\nSELECT SUM(o.total)\nFROM orders AS o\nJOIN per_order AS p\n  ON p.order_id = o.id",
+  };
+  $("sql2").textContent = sql[mode];
+  let heads = ["id", "total"], rows = orders.map(o => [o.id, o.total]);
+  if (mode === "joined") { heads = ["id", "total", "product"]; rows = items.map(i => [i.order, orders.find(o => o.id === i.order).total, i.product]); }
+  if (mode === "fixed") { heads = ["id", "total", "n_items"]; rows = orders.map(o => [o.id, o.total, items.filter(i => i.order === o.id).length]); }
+  const repeated = i => rows.findIndex(r => r[0] === rows[i][0]) < i;
+  $("result2").innerHTML = table(t(`Rows being added up: ${rows.length}`, `Filas que se están sumando: ${rows.length}`), heads, rows, i => repeated(i) ? "repeat" : "");
+  const sum = rows.reduce((s, r) => s + r[1], 0);
+  $("total2").textContent = `SUM(o.total) = $${sum}`;
+  $("explain2").className = "note " + (mode === "joined" ? "warn" : "ok");
+  $("explain2").textContent = {
+    alone: t("One row per order, so each total is counted once.", "Una fila por pedido, así que cada total se cuenta una vez."),
+    joined: t("Now there is one row per item. Order 103 has three items, so its $100 is added three times. The highlighted rows are the repeats. SQL gives no error.", "Ahora hay una fila por artículo. El pedido 103 tiene tres artículos, así que sus $100 se suman tres veces. Las filas destacadas son las repetidas. SQL no muestra ningún error."),
+    fixed: t("Items are reduced to one row per order before the join. The number of rows does not grow, so the total is right again.", "Los artículos se reducen a una fila por pedido antes de unir. La cantidad de filas no crece, así que el total vuelve a ser correcto."),
+  }[mode];
+}
+
+function renderQuiz() {
+  buttons("quiz", [[200, "$200"], [400, "$400"], [800, "$800"]], answer, v => answer = v);
+  const f = $("feedback");
+  f.hidden = answer === null;
+  f.className = "note " + (answer === 400 ? "ok" : "warn");
+  f.textContent = answer === 400
+    ? t("Right. Every order appears twice, so $200 becomes $400. Before you add anything up, ask: what does one row represent now?", "Correcto. Cada pedido aparece dos veces, así que $200 pasa a $400. Antes de sumar, pregúntate: ¿qué representa ahora una fila?")
+    : t("Not quite. Count how many times each order appears after the join.", "Todavía no. Cuenta cuántas veces aparece cada pedido después de unir.");
+}
+
+function render() { renderJoin(); renderFanOut(); renderQuiz(); }
+document.addEventListener("languagechange-page", render);
+applyLanguage();
+</script>
+</body></html>
