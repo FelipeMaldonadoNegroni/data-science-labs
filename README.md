@@ -2,15 +2,13 @@
 
 Small interactive pages for understanding one idea at a time. Change something, see what happens to the data, then answer a question to check that it clicked.
 
+**[Open the labs](https://felipemaldonadonegroni.github.io/data-science-labs/)**
+
 They run in the browser, with nothing to install, in English and Spanish.
 
 | Lab | What you will be able to explain |
 |---|---|
-| [SQL joins and the double-counting trap](labs/joins.html) | Which rows each join keeps, and why revenue can grow just because you added a table |
-
-## Open them
-
-Download the repository and open `index.html`.
+| [SQL joins and the double-counting trap](https://felipemaldonadonegroni.github.io/data-science-labs/labs/joins.html) | Which rows each join keeps, and why revenue can grow just because you added a table |
 
 ## Add a lab
 
